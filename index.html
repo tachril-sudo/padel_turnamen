@@ -718,7 +718,7 @@
   var FIRST=540, BRK=30, BREAK_AFTER=7, PRE_FINAL=7, SHIFT=0;   // 09:00 first serve
   var PRESETS={a:{block:24},b:{block:26},c:{block:28}};
   var GAMES=5;
-  var names={}, res={A:[],B:[]}, fin={cup:null,plate:null}, dec={A:null,B:null}, current="b";
+  var names={}, res={A:[],B:[]}, fin={cup:null,plate:null}, dec={A:[],B:[]}, current="b";
   for(var k=0;k<10;k++){res.A.push(null);res.B.push(null);}
 
   var BAND=document.getElementById("band");
@@ -743,6 +743,17 @@
     msg.textContent = text;
   }
 
+  function decStr(a){
+    var t=(a||[]).slice(0,2).join("");
+    while(t.length<2) t+="-";
+    return t;
+  }
+  function decParse(str){
+    var out=[];
+    for(var i=0;i<2;i++){ var c=str.charAt(i); if(c&&c!=="-") out.push(parseInt(c,10)); }
+    return out;
+  }
+
   function save(){
     var n=["A","B"].map(function(g){
       return [1,2,3,4,5].map(function(i){return encodeURIComponent(names[g+i]||"")}).join(",");
@@ -751,7 +762,7 @@
       return res[g].map(function(v){return v===null?"-":v}).join("");
     }).join("");
     r += "" + (fin.cup===null?"-":fin.cup) + "" + (fin.plate===null?"-":fin.plate)
-         + "" + (dec.A===null?"-":dec.A) + "" + (dec.B===null?"-":dec.B);
+         + decStr(dec.A) + decStr(dec.B);
     var payload=current+"~"+r+"~"+n;
 
     var stored=false;
@@ -791,9 +802,8 @@
     var c=r.charAt(20), pl=r.charAt(21);
     fin.cup   = (c===""||c==="-")  ? null : parseInt(c,10);
     fin.plate = (pl===""||pl==="-")? null : parseInt(pl,10);
-    var da=r.charAt(22), db=r.charAt(23);
-    dec.A = (da===""||da==="-")?null:parseInt(da,10);
-    dec.B = (db===""||db==="-")?null:parseInt(db,10);
+    dec.A = decParse(r.substr(22,2));
+    dec.B = decParse(r.substr(24,2));
     if(p[2]){
       var gs=p[2].split("|");
       ["A","B"].forEach(function(g,gi){
@@ -926,17 +936,27 @@
       if(!stuck) stuck=bl;
     });
 
-    // a decider result, once entered, promotes that team to the top of its block
-    if(stuck && dec[g]){
-      var pick=stuck.filter(function(x){return x.seed===dec[g]})[0];
-      if(pick){
-        var lo=rows.indexOf(stuck[0]);
+    // decider results, in order, promote teams to the top of their block
+    if(stuck && dec[g] && dec[g].length){
+      var lo=rows.indexOf(stuck[0]);
+      var block=stuck.slice(), placed=0;
+      dec[g].forEach(function(seed){
+        var pick=block.filter(function(x){return x.seed===seed})[0];
+        if(!pick) return;
         rows.splice(rows.indexOf(pick),1);
-        rows.splice(lo,0,pick);
-        stuck.forEach(function(x){x.tied=false});
+        rows.splice(lo+placed,0,pick);
         pick.decided=true;
-        stuck=null;
-      }
+        block.splice(block.indexOf(pick),1);
+        placed++;
+      });
+      block.forEach(function(x){x.tied=true});
+      dec[g].forEach(function(seed){
+        stuck.forEach(function(x){ if(x.seed===seed) x.tied=false; });
+      });
+      // only still a problem if two or more remain AND one of them sits on a
+      // place that qualifies (1st for the Cup, 2nd for the Plate)
+      stuck = (block.length>1 && (lo+placed)<=1) ? block : null;
+      if(!stuck) rows.forEach(function(x){x.tied=false});
     }
     return {rows:rows, played:played, stuck:stuck};
   }
@@ -961,17 +981,23 @@
       if(r.stuck && r.played===10){
         var nm=r.stuck.map(function(x){return label(x.id)});
         var last=nm.pop();
+        var step=(dec[g]&&dec[g].length)?"came second":"came out on top";
         box.innerHTML='<b>'+nm.join(", ")+" and "+last+
           " cannot be separated — wins, game difference and games won are identical, and head-to-head runs in a circle.</b>"+
-          "Play the decider, then tap the team that came out on top:"+
+          "Play the decider, then tap the team that "+step+":"+
           '<div style="margin-top:7px">'+
           r.stuck.map(function(x){
             return '<button data-g="'+g+'" data-s="'+x.seed+'">'+label(x.id)+'</button>';
-          }).join("")+'</div>';
+          }).join("")+
+          ((dec[g]&&dec[g].length)?'<div style="margin-top:8px"><button data-g="'+g+'" data-undo="1">↶ undo</button></div>':'')+
+          '</div>';
         box.style.display="";
         box.querySelectorAll("button").forEach(function(b){
           b.addEventListener("click",function(){
-            dec[b.dataset.g]=+b.dataset.s; standings(); save();
+            var gg=b.dataset.g;
+            if(b.dataset.undo){ dec[gg]=[]; }
+            else if(dec[gg].indexOf(+b.dataset.s)<0 && dec[gg].length<2){ dec[gg].push(+b.dataset.s); }
+            standings(); save();
           });
         });
       } else {
@@ -1066,7 +1092,7 @@
       if(window.history&&history.replaceState) history.replaceState(null,"",location.pathname+location.search);
       else location.hash="";
     }catch(e){}
-    names={}; fin={cup:null,plate:null}; dec={A:null,B:null};
+    names={}; fin={cup:null,plate:null}; dec={A:[],B:[]};
     res={A:[],B:[]};
     for(var i=0;i<10;i++){res.A.push(null);res.B.push(null);}
     document.querySelectorAll(".slat input").forEach(function(el){el.value=""});
