@@ -375,6 +375,21 @@
     font-size:12.5px;color:#5C6E70;
   }
 
+
+  .tag.tie{background:#B3261E;color:#fff}
+  .decide{
+    padding:10px 12px;background:#FFF4F3;border-top:1px solid #E9C3C0;
+    font-size:12.5px;color:#7A2A24;
+  }
+  .decide b{display:block;margin-bottom:7px;font-size:12.5px}
+  .decide button{
+    font-family:"JetBrains Mono",monospace;font-size:11.5px;font-weight:700;
+    border:1px solid #B3261E;background:#fff;color:#B3261E;
+    padding:5px 9px;border-radius:2px;cursor:pointer;margin:0 5px 5px 0;
+  }
+  .decide button[aria-pressed="true"]{background:#B3261E;color:#fff}
+  .decide button:focus-visible{outline:3px solid var(--ball);outline-offset:2px}
+
   /* ---------- responsive ---------- */
   @media (max-width:720px){
     .groups{grid-template-columns:1fr}
@@ -494,6 +509,7 @@
           <th></th><th>Team</th><th>P</th><th>W</th><th>GF</th><th>GA</th><th>+/−</th><th>Pts</th>
         </tr></thead><tbody id="tb-a"></tbody></table>
         <div class="stand-f">Wins → head-to-head → game difference → games won</div>
+        <div class="decide" id="dec-a" style="display:none"></div>
       </div>
       <div class="stand">
         <div class="group-h" style="background:var(--graphite)">Group B <small id="prog-b">0 of 10 played</small></div>
@@ -501,6 +517,7 @@
           <th></th><th>Team</th><th>P</th><th>W</th><th>GF</th><th>GA</th><th>+/−</th><th>Pts</th>
         </tr></thead><tbody id="tb-b"></tbody></table>
         <div class="stand-f">Wins → head-to-head → game difference → games won</div>
+        <div class="decide" id="dec-b" style="display:none"></div>
       </div>
     </div>
   </section>
@@ -570,6 +587,7 @@
           <li>Game difference</li>
           <li>Games won</li>
           <li>Games matter — <b>keep playing when you're ahead</b></li>
+          <li>Still level: <b>one decider game</b> between the tied teams</li>
         </ul>
       </div>
       <div class="rule">
@@ -596,7 +614,7 @@
   var FIRST=540, BRK=30, BREAK_AFTER=7, PRE_FINAL=7, SHIFT=0;   // 09:00 first serve
   var PRESETS={a:{block:24},b:{block:26},c:{block:28}};
   var GAMES=5;
-  var names={}, res={A:[],B:[]}, fin={cup:null,plate:null}, current="b";
+  var names={}, res={A:[],B:[]}, fin={cup:null,plate:null}, dec={A:null,B:null}, current="b";
   for(var k=0;k<10;k++){res.A.push(null);res.B.push(null);}
 
   var BAND=document.getElementById("band");
@@ -616,7 +634,8 @@
     var r=["A","B"].map(function(g){
       return res[g].map(function(v){return v===null?"-":v}).join("");
     }).join("");
-    r += "" + (fin.cup===null?"-":fin.cup) + "" + (fin.plate===null?"-":fin.plate);
+    r += "" + (fin.cup===null?"-":fin.cup) + "" + (fin.plate===null?"-":fin.plate)
+         + "" + (dec.A===null?"-":dec.A) + "" + (dec.B===null?"-":dec.B);
     var frag="#"+current+"~"+r+"~"+n;
     try{
       if(window.history&&history.replaceState) history.replaceState(null,"",frag);
@@ -637,6 +656,9 @@
     var c=r.charAt(20), pl=r.charAt(21);
     fin.cup   = (c===""||c==="-")  ? null : parseInt(c,10);
     fin.plate = (pl===""||pl==="-")? null : parseInt(pl,10);
+    var da=r.charAt(22), db=r.charAt(23);
+    dec.A = (da===""||da==="-")?null:parseInt(da,10);
+    dec.B = (db===""||db==="-")?null:parseInt(db,10);
     if(p[2]){
       var gs=p[2].split("|");
       ["A","B"].forEach(function(g,gi){
@@ -743,14 +765,45 @@
     var rows=[1,2,3,4,5].map(function(i){return t[i]});
     rows.sort(function(a,b){
       if(b.w!==a.w) return b.w-a.w;
-      if(a.beat[b.seed]) return -1;
-      if(b.beat[a.seed]) return 1;
       var da=a.gf-a.ga, db=b.gf-b.ga;
       if(db!==da) return db-da;
       if(b.gf!==a.gf) return b.gf-a.gf;
+      if(a.beat[b.seed]) return -1;      // two-way head-to-head only
+      if(b.beat[a.seed]) return 1;
       return a.seed-b.seed;
     });
-    return {rows:rows, played:played};
+
+    // flag any block the published criteria genuinely cannot separate
+    function same(x,y){ return x.w===y.w && (x.gf-x.ga)===(y.gf-y.ga) && x.gf===y.gf; }
+    var blocks=[], cur=[rows[0]];
+    for(var i=1;i<rows.length;i++){
+      if(same(rows[i],cur[0])) cur.push(rows[i]);
+      else { blocks.push(cur); cur=[rows[i]]; }
+    }
+    blocks.push(cur);
+    var stuck=null;
+    blocks.forEach(function(bl){
+      if(bl.length<2) return;
+      if(bl.length===2){                       // head-to-head settles a pair
+        if(bl[0].beat[bl[1].seed]||bl[1].beat[bl[0].seed]) return;
+      }
+      bl.forEach(function(x){x.tied=true});
+      if(!stuck) stuck=bl;
+    });
+
+    // a decider result, once entered, promotes that team to the top of its block
+    if(stuck && dec[g]){
+      var pick=stuck.filter(function(x){return x.seed===dec[g]})[0];
+      if(pick){
+        var lo=rows.indexOf(stuck[0]);
+        rows.splice(rows.indexOf(pick),1);
+        rows.splice(lo,0,pick);
+        stuck.forEach(function(x){x.tied=false});
+        pick.decided=true;
+        stuck=null;
+      }
+    }
+    return {rows:rows, played:played, stuck:stuck};
   }
 
   function standings(){
@@ -761,12 +814,34 @@
         var cls = ix===0 ? "q1" : (ix===1 ? "q2" : "");
         var tag = ix===0 ? '<span class="tag cup">CUP</span>'
                 : (ix===1 ? '<span class="tag plate">PLATE</span>' : "");
+        if(t.tied) tag += '<span class="tag tie">TIED</span>';
         out+='<tr class="'+cls+'"><td>'+(ix+1)+'</td><td>'+label(t.id)+tag+'</td>'+
              '<td>'+t.p+'</td><td>'+t.w+'</td><td>'+t.gf+'</td><td>'+t.ga+'</td>'+
              '<td>'+(d>0?"+":"")+d+'</td><td>'+(t.w*2)+'</td></tr>';
       });
       document.getElementById("tb-"+g.toLowerCase()).innerHTML=out;
       document.getElementById("prog-"+g.toLowerCase()).textContent=r.played+" of 10 played";
+
+      var box=document.getElementById("dec-"+g.toLowerCase());
+      if(r.stuck && r.played===10){
+        var nm=r.stuck.map(function(x){return label(x.id)});
+        var last=nm.pop();
+        box.innerHTML='<b>'+nm.join(", ")+" and "+last+
+          " cannot be separated — wins, game difference and games won are identical, and head-to-head runs in a circle.</b>"+
+          "Play the decider, then tap the team that came out on top:"+
+          '<div style="margin-top:7px">'+
+          r.stuck.map(function(x){
+            return '<button data-g="'+g+'" data-s="'+x.seed+'">'+label(x.id)+'</button>';
+          }).join("")+'</div>';
+        box.style.display="";
+        box.querySelectorAll("button").forEach(function(b){
+          b.addEventListener("click",function(){
+            dec[b.dataset.g]=+b.dataset.s; standings(); save();
+          });
+        });
+      } else {
+        box.innerHTML=""; box.style.display="none";
+      }
 
       QUAL[g] = r;
       var fc=document.getElementById("fin-"+g.toLowerCase()+"1");
