@@ -604,23 +604,23 @@
   <section class="sec">
     <div class="sec-h">
       <h2>Standings</h2>
-      <p>Updates as you enter scores · 2 pts per win</p>
+      <p>Updates as you enter scores · win 3, close loss 1</p>
     </div>
     <div class="tables">
       <div class="stand">
         <div class="group-h" style="background:var(--surface)">Group A <small id="prog-a">0 of 10 played</small></div>
         <table><thead><tr>
-          <th></th><th>Team</th><th>P</th><th>W</th><th>GF</th><th>GA</th><th>+/−</th><th>Pts</th>
+          <th></th><th>Team</th><th>P</th><th>W</th><th>BP</th><th>GF</th><th>GA</th><th>+/−</th><th>Pts</th>
         </tr></thead><tbody id="tb-a"></tbody></table>
-        <div class="stand-f">Wins → head-to-head → game difference → games won</div>
+        <div class="stand-f">Win 3 · lose 3–2 gets 1 · then game difference, games won, head-to-head</div>
         <div class="decide" id="dec-a" style="display:none"></div>
       </div>
       <div class="stand">
         <div class="group-h" style="background:var(--surround)">Group B <small id="prog-b">0 of 10 played</small></div>
         <table><thead><tr>
-          <th></th><th>Team</th><th>P</th><th>W</th><th>GF</th><th>GA</th><th>+/−</th><th>Pts</th>
+          <th></th><th>Team</th><th>P</th><th>W</th><th>BP</th><th>GF</th><th>GA</th><th>+/−</th><th>Pts</th>
         </tr></thead><tbody id="tb-b"></tbody></table>
-        <div class="stand-f">Wins → head-to-head → game difference → games won</div>
+        <div class="stand-f">Win 3 · lose 3–2 gets 1 · then game difference, games won, head-to-head</div>
         <div class="decide" id="dec-b" style="display:none"></div>
       </div>
     </div>
@@ -686,12 +686,11 @@
       <div class="rule">
         <h3>Standings</h3>
         <ul>
-          <li>Match wins</li>
-          <li>Head-to-head</li>
-          <li>Game difference</li>
-          <li>Games won</li>
-          <li>Games matter — <b>keep playing when you're ahead</b></li>
-          <li>Still level: <b>one decider game</b> between the tied teams</li>
+          <li><b>Win = 3 points</b></li>
+          <li><b>Lose 3–2 = 1 point</b> — a close loss is worth something</li>
+          <li>Lose 1–4 or 0–5 = 0</li>
+          <li>Level on points: game difference, then games won, then head-to-head</li>
+          <li>Still level: <b>one golden point per pair</b>. Four or more teams level — <b>draw lots</b></li>
         </ul>
       </div>
       <div class="rule">
@@ -895,21 +894,26 @@
   }
 
   /* ---------- standings ---------- */
+  // 3 for a win, 1 bonus for losing 3-2, 0 for a heavier loss
+  function points(gamesWon){ return gamesWon>2 ? 3 : (gamesWon===2 ? 1 : 0); }
+
   function table(g){
     var t={}, played=0;
     [1,2,3,4,5].forEach(function(i){
-      t[i]={id:g+i,seed:i,p:0,w:0,gf:0,ga:0,beat:{}};
+      t[i]={id:g+i,seed:i,p:0,w:0,pts:0,bp:0,gf:0,ga:0,beat:{}};
     });
     FIXTURES.forEach(function(f,i){
       var v=res[g][i]; if(v===null) return;
       played++;
       var x=SCORES[v][0], y=SCORES[v][1], A=t[f[0]], B=t[f[1]];
       A.p++;B.p++; A.gf+=x;A.ga+=y; B.gf+=y;B.ga+=x;
+      A.pts+=points(x); B.pts+=points(y);
       if(x>y){A.w++;A.beat[f[1]]=1;} else {B.w++;B.beat[f[0]]=1;}
+      if(x===2){A.bp++;} else if(y===2){B.bp++;}
     });
     var rows=[1,2,3,4,5].map(function(i){return t[i]});
     rows.sort(function(a,b){
-      if(b.w!==a.w) return b.w-a.w;
+      if(b.pts!==a.pts) return b.pts-a.pts;
       var da=a.gf-a.ga, db=b.gf-b.ga;
       if(db!==da) return db-da;
       if(b.gf!==a.gf) return b.gf-a.gf;
@@ -919,7 +923,7 @@
     });
 
     // flag any block the published criteria genuinely cannot separate
-    function same(x,y){ return x.w===y.w && (x.gf-x.ga)===(y.gf-y.ga) && x.gf===y.gf; }
+    function same(x,y){ return x.pts===y.pts && (x.gf-x.ga)===(y.gf-y.ga) && x.gf===y.gf; }
     var blocks=[], cur=[rows[0]];
     for(var i=1;i<rows.length;i++){
       if(same(rows[i],cur[0])) cur.push(rows[i]);
@@ -971,8 +975,8 @@
                 : (ix===1 ? '<span class="tag plate">PLATE</span>' : "");
         if(t.tied) tag += '<span class="tag tie">TIED</span>';
         out+='<tr class="'+cls+'"><td>'+(ix+1)+'</td><td>'+label(t.id)+tag+'</td>'+
-             '<td>'+t.p+'</td><td>'+t.w+'</td><td>'+t.gf+'</td><td>'+t.ga+'</td>'+
-             '<td>'+(d>0?"+":"")+d+'</td><td>'+(t.w*2)+'</td></tr>';
+             '<td>'+t.p+'</td><td>'+t.w+'</td><td>'+(t.bp||"–")+'</td><td>'+t.gf+'</td><td>'+t.ga+'</td>'+
+             '<td>'+(d>0?"+":"")+d+'</td><td>'+t.pts+'</td></tr>';
       });
       document.getElementById("tb-"+g.toLowerCase()).innerHTML=out;
       document.getElementById("prog-"+g.toLowerCase()).textContent=r.played+" of 10 played";
@@ -981,10 +985,12 @@
       if(r.stuck && r.played===10){
         var nm=r.stuck.map(function(x){return label(x.id)});
         var last=nm.pop();
-        var step=(dec[g]&&dec[g].length)?"came second":"came out on top";
         box.innerHTML='<b>'+nm.join(", ")+" and "+last+
-          " cannot be separated — wins, game difference and games won are identical, and head-to-head runs in a circle.</b>"+
-          "Play the decider, then tap the team that "+step+":"+
+          " cannot be separated — points, game difference and games won are identical, and head-to-head runs in a circle.</b>"+
+          (r.stuck.length>3
+            ? "Four or more teams level: draw lots. Tap the team drawn "
+            : "One golden point per pair. Tap the team that ")+
+          (dec[g]&&dec[g].length ? "second:" : "first:")+
           '<div style="margin-top:7px">'+
           r.stuck.map(function(x){
             return '<button data-g="'+g+'" data-s="'+x.seed+'">'+label(x.id)+'</button>';
