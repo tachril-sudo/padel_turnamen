@@ -390,6 +390,30 @@
   .decide button[aria-pressed="true"]{background:#B3261E;color:#fff}
   .decide button:focus-visible{outline:3px solid var(--ball);outline-offset:2px}
 
+
+  .savebar{
+    display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+    background:#fff;border:1px solid var(--rule);border-radius:2px;
+    padding:9px 12px;margin-top:8px;
+  }
+  .savebar .dot{width:8px;height:8px;border-radius:50%;background:#2E7D32;flex:none}
+  .savebar .dot.warn{background:#B3261E}
+  .savebar .msg{
+    font-family:"JetBrains Mono",monospace;font-size:11px;letter-spacing:.04em;
+    color:#5C6E70;
+  }
+  .savebar button{
+    font-family:"JetBrains Mono",monospace;font-size:11px;font-weight:600;
+    border:1px solid var(--rule);background:#fff;color:#5C6E70;
+    padding:6px 10px;border-radius:2px;cursor:pointer;
+  }
+  .savebar button:hover{border-color:#B3261E;color:#B3261E}
+  .savebar button:focus-visible{outline:3px solid var(--ball);outline-offset:2px}
+  .savebar .spacer{margin-left:auto}
+  @media print{.savebar{display:none}}
+
+
+
   /* ---------- responsive ---------- */
   @media (max-width:720px){
     .groups{grid-template-columns:1fr}
@@ -465,6 +489,13 @@
       <button data-d="1">+1</button>
       <button data-d="5">+5 min</button>
       <button data-d="0">reset</button>
+    </div>
+    <div class="savebar">
+      <span class="dot" id="save-dot"></span>
+      <span class="msg" id="save-msg">Loading…</span>
+      <span class="spacer"></span>
+      <button id="btn-copy">Copy backup link</button>
+      <button id="btn-clear">Clear tournament</button>
     </div>
     <div class="groups" style="margin-top:14px">
       <div class="group ga">
@@ -627,6 +658,18 @@
   /* ---------- state in the URL so a refresh doesn't wipe the desk ---------- */
   function guard(fn){ return function(){ try{ return fn.apply(null,arguments); }catch(e){ console.error(e); } }; }
 
+  var STORE="padel-2026-08-26-v1";
+
+  function pad2(n){return (n<10?"0":"")+n}
+  function stamp(){var t=new Date();return pad2(t.getHours())+":"+pad2(t.getMinutes())+":"+pad2(t.getSeconds())}
+
+  function flag(ok,text){
+    var dot=document.getElementById("save-dot"), msg=document.getElementById("save-msg");
+    if(!dot||!msg) return;
+    dot.className = "dot" + (ok?"":" warn");
+    msg.textContent = text;
+  }
+
   function save(){
     var n=["A","B"].map(function(g){
       return [1,2,3,4,5].map(function(i){return encodeURIComponent(names[g+i]||"")}).join(",");
@@ -636,16 +679,35 @@
     }).join("");
     r += "" + (fin.cup===null?"-":fin.cup) + "" + (fin.plate===null?"-":fin.plate)
          + "" + (dec.A===null?"-":dec.A) + "" + (dec.B===null?"-":dec.B);
-    var frag="#"+current+"~"+r+"~"+n;
+    var payload=current+"~"+r+"~"+n;
+
+    var stored=false;
+    try{ window.localStorage.setItem(STORE,payload); stored=true; }
+    catch(e){ stored=false; }
+
     try{
+      var frag="#"+payload;
       if(window.history&&history.replaceState) history.replaceState(null,"",frag);
       else location.hash=frag;
-    }catch(e){ /* sandboxed frame — carry on in memory only */ }
+    }catch(e){ /* sandboxed frame — the URL just won't carry the state */ }
+
+    flag(stored,
+      stored ? ("Saved on this device · "+stamp())
+             : ("Not saved — this browser blocks local storage. Bookmark the URL instead."));
   }
   function load(){
-    var h="";
-    try{ h=decodeURIComponent(location.hash.replace(/^#/,"")); }catch(e){ return; }
-    if(!h) return;
+    var h="", src="";
+    try{ h=decodeURIComponent(location.hash.replace(/^#/,"")); }catch(e){ h=""; }
+    if(h){ src="link"; }
+    else{
+      try{
+        var raw=window.localStorage.getItem(STORE);
+        if(raw){ h=raw; src="device"; }
+      }catch(e){ h=""; }
+    }
+    if(!h){ flag(true,"New tournament — entries save automatically"); return; }
+    flag(true, src==="link" ? "Loaded from the link"
+                            : "Loaded from this device · last saved earlier");
     var p=h.split("~"); if(p.length<2) return;
     if(PRESETS[p[0]]) current=p[0];
     var r=p[1]||"";
@@ -782,7 +844,7 @@
     }
     blocks.push(cur);
     var stuck=null;
-    blocks.forEach(function(bl){
+    if(played===10) blocks.forEach(function(bl){
       if(bl.length<2) return;
       if(bl.length===2){                       // head-to-head settles a pair
         if(bl[0].beat[bl[1].seed]||bl[1].beat[bl[0].seed]) return;
@@ -924,6 +986,21 @@
     });
   });
 
+  document.getElementById("btn-clear").addEventListener("click",function(){
+    if(!window.confirm("Erase all team names, scores and finals results? This cannot be undone.")) return;
+    try{ window.localStorage.removeItem(STORE); }catch(e){}
+    try{
+      if(window.history&&history.replaceState) history.replaceState(null,"",location.pathname+location.search);
+      else location.hash="";
+    }catch(e){}
+    names={}; fin={cup:null,plate:null}; dec={A:null,B:null};
+    res={A:[],B:[]};
+    for(var i=0;i<10;i++){res.A.push(null);res.B.push(null);}
+    document.querySelectorAll(".slat input").forEach(function(el){el.value=""});
+    render();
+    flag(true,"Cleared — new tournament");
+  });
+
   guard(load)();
   document.querySelectorAll(".slat input").forEach(function(el){
     el.value = names[el.dataset.code] || "";
@@ -931,6 +1008,16 @@
   ["a","b","c"].forEach(function(x){
     document.getElementById("btn-"+x).setAttribute("aria-pressed", x===current);
   });
+
+  document.getElementById("btn-copy").addEventListener("click",function(){
+    function done(ok){ flag(ok, ok?"Backup link copied to clipboard":"Copy failed — copy the address bar instead"); }
+    try{
+      if(navigator.clipboard&&navigator.clipboard.writeText){
+        navigator.clipboard.writeText(location.href).then(function(){done(true)},function(){done(false)});
+      } else done(false);
+    }catch(e){ done(false); }
+  });
+
   render();
 })();
 </script>
